@@ -72,3 +72,21 @@ class PipelineTests(unittest.TestCase):
                 frame = pd.read_csv(file)
                 self.assertNotIn(c.CARD, frame)
                 self.assertEqual(frame.sales_cents.sum(), 315)
+
+    def test_sql_reconciliation(self):
+        rows = c.prepare(self.lines, self.people)
+        report = c.summarize(rows, [c.STAGE, c.TIER])
+        c.audit_segments(rows, report)
+        for metric in ["lines", "units", "sales_cents", "buyers"]:
+            changed = report.copy()
+            changed.loc[0, metric] += 1
+            with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, "audit failed"):
+                c.audit_segments(rows, changed)
+        with self.assertRaisesRegex(ValueError, "audit failed"):
+            c.audit_segments(rows, report.iloc[:0])
+
+    def test_selection_sensitivity(self):
+        self.lines.loc[2, c.PRODUCT] = "CHIPS 90g"
+        joined = c.validate_and_join(self.lines, self.people)
+        self.assertEqual(c.totals(c.select_products(joined)), (2, 3, 315, 1))
+        self.assertEqual(c.totals(c.select_products(joined, case=False)), (3, 4, 615, 1))

@@ -14,11 +14,13 @@ python -m unittest -v
 python chips.py
 ```
 
-Nine tests passed on Python 3.12.14, including an isolated CLI run with synthetic files. The full run reads the existing `Data/` files relative to the script and overwrites ten named files in `reports/`. Use `python chips.py --data /path/to/inputs --output /path/to/reports` for other locations.
+Eleven tests passed on Python 3.12.14, including an isolated CLI run with synthetic files. The full run reads the existing `Data/` files relative to the script and overwrites ten named files in `reports/`. Use `python chips.py --data /path/to/inputs --output /path/to/reports` for other locations.
 
 ## Findings from July 2018 through June 2019
 
 Of 264,836 input lines, 87,335 matched the notebook's case-sensitive product rule (`Chip` or `Chp` anywhere in the name). This covers 37 product names and can miss chips sold under other names. All ten reports reconciled to **166,864 units and 636,359.50 in sales** from the selected lines. There were 47,780 distinct cards.
+
+Before writing reports, [SQLite](audit.sql) independently aggregated the selected rows in memory and matched pandas on line count, units, integer sales cents and distinct cards for all 21 segments. The CLI also tested case-insensitive matching. All four overall totals were identical (zero change on each metric). Neither rule establishes category membership. The comparison prints aggregates only and leaves the default reports unchanged.
 
 | Leading groups by sales | Cards | Units | Sales |
 | --- | ---: | ---: | ---: |

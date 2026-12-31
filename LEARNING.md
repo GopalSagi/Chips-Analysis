@@ -39,3 +39,11 @@ Open the 21 rows in `segments.csv`. Divide units by buyers for each leading grou
 ## 4. Test a product assumption
 
 Brand uses the first word with Dorito normalized to Doritos. Pack size uses the first integer followed by g or G. Inspect the aggregate product labels for aliases. In a local experiment change the case-sensitive filter to a reviewed allowlist and use a separate output directory. Compare selected lines, sales and the leading group before recommending a broader category strategy.
+
+## 5. Audit the segment report with SQLite
+
+Read [audit.sql](audit.sql) alongside `audit_segments`. Each row in the temporary in-memory table is a selected purchase line. Grouping by both profile fields gives one row per segment. Python aligns the keys and checks all four integers exactly before writing reports. This checks aggregation only. Both calculations share the input validation, join and product selection.
+
+1. Run `python -m unittest test_chips.PipelineTests.test_sql_reconciliation -v`. Predict what happens if you remove DISTINCT in a local copy of the query. The two selected lines share a card, so counting both as buyers should fail the first comparison. Restore DISTINCT and rerun.
+2. Sketch a query grouping only by PREMIUM_CUSTOMER. Compare the expected three rows with the 21 combinations in segments.csv. Why could grand totals still agree if a group label were wrong?
+3. Compare the two selection totals printed by `python chips.py`. Subtract the default card count from the broader count. This counts newly included cards only. A card buying both kinds of products contributes no increase. What product reference would you need to judge category coverage?

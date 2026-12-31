@@ -1,5 +1,7 @@
 """Build aggregate reports from the Quantium exercise files."""
 import argparse
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +34,7 @@ def positive_numbers(series, scale=1):
     return values.round().astype("int64")
 
 
-def prepare(lines, profiles):
+def validate_and_join(lines, profiles):
     """Validate all rows before filtering and enforce one profile per card."""
     columns = [CARD, "DATE", PRODUCT, QTY, SALES]
     check_columns(lines, columns)
@@ -59,7 +61,22 @@ def prepare(lines, profiles):
     if joined[TIER].isna().any():
         raise ValueError("Unmatched card")
 
-    chips = joined.loc[joined[PRODUCT].str.contains("Chip|Chp")].copy()
+    return joined
+
+
+def select_products(joined, *, case=True):
+    return joined.loc[joined[PRODUCT].str.contains("Chip|Chp", case=case)].copy()
+
+
+def totals(rows):
+    return (len(rows), int(rows[QTY].sum()), int(rows["cents"].sum()), rows[CARD].nunique())
+
+
+def prepare(lines, profiles):
+    return add_features(select_products(validate_and_join(lines, profiles)))
+
+
+def add_features(chips):
     if chips.empty:
         raise ValueError("No matching products")
     chips["brand"] = chips[PRODUCT].str.split().str[0].replace({"Dorito": "Doritos"})
@@ -78,9 +95,30 @@ def summarize(chips, keys):
     return result.sort_values("sales_cents", ascending=False, kind="stable")
 
 
+def audit_segments(chips, report):
+    """Compare every segment and metric before writing any reports."""
+    keys = [STAGE, TIER]
+    metrics = ["lines", "units", "sales_cents", "buyers"]
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("PRAGMA temp_store = MEMORY")
+        chips[keys + [CARD, QTY, "cents"]].to_sql("selected_lines", db, index=False)
+        sql = pd.read_sql_query((ROOT / "audit.sql").read_text(), db)
+    expected = sql.astype({key: "string" for key in keys}).set_index(keys)[metrics].sort_index()
+    actual = report.set_index(keys)[metrics].sort_index()
+    if not expected.equals(actual):
+        raise ValueError("SQLite segment audit failed")
+
+
 def run(data, output):
     lines = pd.read_excel(data / BOOK)
-    chips = prepare(lines, pd.read_csv(data / PROFILES))
+    joined = validate_and_join(lines, pd.read_csv(data / PROFILES))
+    chips = add_features(select_products(joined))
+    segments = summarize(chips, [STAGE, TIER])
+    audit_segments(chips, segments)
+    print(f"SQLite matched {len(segments)} segments")
+    print("Selection totals (lines, units, cents, distinct cards)")
+    print("Default:", totals(chips))
+    print("Case-insensitive:", totals(select_products(joined, case=False)))
     output.mkdir(parents=True, exist_ok=True)
     dimensions = {
         "segments": [STAGE, TIER], "tiers": [TIER], "stages": [STAGE],
@@ -89,7 +127,7 @@ def run(data, output):
         "monthly_stages": ["month", STAGE], "monthly_brands": ["month", "brand"],
     }
     for name, keys in dimensions.items():
-        report = summarize(chips, keys)
+        report = segments if name == "segments" else summarize(chips, keys)
         report.to_csv(output / f"{name}.csv", index=False, float_format="%.2f")
     print(f"{len(lines)} input lines, {len(chips)} selected, "
           f"{chips[CARD].nunique()} buyers, {chips[QTY].sum()} units, "
